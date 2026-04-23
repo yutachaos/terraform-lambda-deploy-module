@@ -72,6 +72,12 @@ variable "build_output_path" {
   default     = null
 }
 
+variable "source_dir_excludes" {
+  description = "Glob patterns (relative to `source_dir`) excluded from the zip archive (e.g. `[\"node_modules/**/test/**\", \"**/*.md\"]`)."
+  type        = list(string)
+  default     = []
+}
+
 ###############################################################################
 # Container image (required when package_type == "Image")
 ###############################################################################
@@ -156,6 +162,12 @@ variable "ephemeral_storage_size" {
     condition     = var.ephemeral_storage_size == null || (var.ephemeral_storage_size >= 512 && var.ephemeral_storage_size <= 10240)
     error_message = "ephemeral_storage_size must be between 512 and 10240."
   }
+}
+
+variable "dead_letter_target_arn" {
+  description = "ARN of an SQS queue or SNS topic to receive payloads of failed async invocations. Null to disable. For per-alias destinations (richer than this legacy DLQ), use `aws_lambda_function_event_invoke_config` in the caller with this module's `alias_arn` output."
+  type        = string
+  default     = null
 }
 
 variable "reserved_concurrent_executions" {

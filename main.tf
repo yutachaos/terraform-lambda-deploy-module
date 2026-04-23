@@ -53,6 +53,7 @@ data "archive_file" "this" {
   type        = "zip"
   source_dir  = var.source_dir
   output_path = local.zip_output_path
+  excludes    = length(var.source_dir_excludes) > 0 ? var.source_dir_excludes : null
 
   depends_on = [terraform_data.build]
 }
@@ -118,6 +119,13 @@ resource "aws_lambda_function" "this" {
     for_each = var.tracing_mode != null ? [var.tracing_mode] : []
     content {
       mode = tracing_config.value
+    }
+  }
+
+  dynamic "dead_letter_config" {
+    for_each = var.dead_letter_target_arn != null ? [var.dead_letter_target_arn] : []
+    content {
+      target_arn = dead_letter_config.value
     }
   }
 

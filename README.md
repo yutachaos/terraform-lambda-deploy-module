@@ -96,6 +96,7 @@ Container builds (`docker build` / `docker push`) are **not** performed by this 
 | `build_triggers` | map(string) | `null` | Triggers that cause the build step to re-run. Defaults to `{ source_dir = var.source_dir }`. |
 | `build_output_path` | string | `null` | Override the zip output path. |
 | `layers` | list(string) | `[]` | Layer ARNs. |
+| `source_dir_excludes` | list(string) | `[]` | Glob patterns (relative to `source_dir`) excluded from the zip (e.g. `["node_modules/**/test/**", "**/*.md"]`). |
 
 ### Container image (required when `package_type = "Image"`)
 
@@ -116,6 +117,7 @@ Container builds (`docker build` / `docker push`) are **not** performed by this 
 | `tracing_mode` | string | `null` | `"Active"` / `"PassThrough"` / `null`. |
 | `kms_key_arn` | string | `null` | Env-var encryption key. |
 | `ephemeral_storage_size` | number | `null` | 512 – 10240 MB. |
+| `dead_letter_target_arn` | string | `null` | SQS queue / SNS topic ARN for failed async invocation payloads. |
 | `reserved_concurrent_executions` | number | `null` | |
 | `provisioned_concurrent_executions` | number | `null` | Attached to the alias. |
 | `tags` | map(string) | `{}` | |

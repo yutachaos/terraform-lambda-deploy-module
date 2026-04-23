@@ -75,6 +75,25 @@ run "plan_with_build_command" {
   }
 }
 
+run "plan_with_excludes_and_dlq" {
+  command = plan
+
+  variables {
+    source_dir_excludes    = ["**/*.md", "node_modules/**/test/**"]
+    dead_letter_target_arn = "arn:aws:sqs:ap-northeast-1:123456789012:dlq"
+  }
+
+  assert {
+    condition     = data.archive_file.this[0].excludes == toset(["**/*.md", "node_modules/**/test/**"])
+    error_message = "source_dir_excludes should propagate to archive_file.excludes"
+  }
+
+  assert {
+    condition     = length(aws_lambda_function.this.dead_letter_config) == 1 && aws_lambda_function.this.dead_letter_config[0].target_arn == "arn:aws:sqs:ap-northeast-1:123456789012:dlq"
+    error_message = "dead_letter_target_arn should populate dead_letter_config.target_arn"
+  }
+}
+
 run "plan_custom_alias" {
   command = plan
 
