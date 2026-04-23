@@ -148,10 +148,33 @@ Container builds (`docker build` / `docker push`) are **not** performed by this 
 | `log_group_name` | CloudWatch log group name. |
 | `log_group_arn` | CloudWatch log group ARN. |
 
+## Rebuilding on source changes
+
+`build_command` runs inside a `terraform_data` resource, so Terraform re-executes it only when `build_triggers` changes. The **default** triggers are `{ source_dir = var.source_dir }` — i.e. only the directory *path string*. Editing files inside `source_dir` will **not** automatically re-run the build.
+
+For build steps that need to react to actual file changes (e.g. `npm ci` when `package-lock.json` changes, `pip install` when `requirements.txt` changes), pass explicit `build_triggers`:
+
+```hcl
+module "lambda" {
+  # ...
+  source_dir    = "${path.module}/lambdas/api"
+  build_command = "npm ci --omit=dev"
+
+  build_triggers = {
+    package_lock = filemd5("${path.module}/lambdas/api/package-lock.json")
+    # add any other files whose change should force a rebuild:
+    # src_hash = sha1(join("", [for f in fileset("${path.module}/lambdas/api/src", "**") : filemd5("${path.module}/lambdas/api/src/${f}")]))
+  }
+}
+```
+
+Note: `archive_file` always re-reads `source_dir` on each plan, so changes to already-built source files *do* roll a new Lambda version (via `source_code_hash`). `build_triggers` only gates the build step itself.
+
 ## Notes
 
 - The archive is written to `${path.module}/.terraform/tmp/<function_name>.zip` by default; override with `build_output_path` if needed.
 - `terraform plan` may show a "data not known" notice for the archive on the very first run when `build_command` is set — this is expected because the archive is read after the build step has executed.
+- The module does not configure the `aws` provider — callers pass a configured provider (region, credentials) from their own root module.
 
 ## Testing
 
