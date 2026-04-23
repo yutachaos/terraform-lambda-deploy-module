@@ -4,8 +4,7 @@ variables {
   function_name = "zip-test"
   role_arn      = "arn:aws:iam::123456789012:role/test"
   package_type  = "Zip"
-  s3_bucket     = "test-bucket"
-  s3_key        = "test.zip"
+  source_dir    = "./tests/fixtures/hello"
   handler       = "index.handler"
   runtime       = "nodejs20.x"
 
@@ -28,11 +27,6 @@ run "plan" {
   }
 
   assert {
-    condition     = aws_lambda_function.this.s3_bucket == "test-bucket"
-    error_message = "s3_bucket should be wired through"
-  }
-
-  assert {
     condition     = aws_lambda_function.this.handler == "index.handler"
     error_message = "handler should be wired through"
   }
@@ -43,6 +37,16 @@ run "plan" {
   }
 
   assert {
+    condition     = aws_lambda_function.this.filename != null
+    error_message = "filename should be populated from archive_file output"
+  }
+
+  assert {
+    condition     = aws_lambda_function.this.source_code_hash != null && aws_lambda_function.this.source_code_hash != ""
+    error_message = "source_code_hash should track the archive contents"
+  }
+
+  assert {
     condition     = aws_lambda_alias.this.name == "live"
     error_message = "alias_name default should be live"
   }
@@ -50,6 +54,24 @@ run "plan" {
   assert {
     condition     = aws_cloudwatch_log_group.this.name == "/aws/lambda/zip-test"
     error_message = "log group name should follow /aws/lambda/<function_name>"
+  }
+
+  assert {
+    condition     = length(terraform_data.build) == 0
+    error_message = "build step should not be created when build_command is null"
+  }
+}
+
+run "plan_with_build_command" {
+  command = plan
+
+  variables {
+    build_command = "echo building"
+  }
+
+  assert {
+    condition     = length(terraform_data.build) == 1
+    error_message = "build step should be created when build_command is provided"
   }
 }
 
@@ -70,10 +92,9 @@ run "plan_missing_zip_fields_fails" {
   command = plan
 
   variables {
-    s3_bucket = null
-    s3_key    = null
-    handler   = null
-    runtime   = null
+    source_dir = null
+    handler    = null
+    runtime    = null
   }
 
   expect_failures = [

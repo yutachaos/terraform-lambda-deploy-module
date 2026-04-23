@@ -1,9 +1,64 @@
 ###############################################################################
+# Locals
+###############################################################################
+
+locals {
+  is_zip   = var.package_type == "Zip"
+  is_image = var.package_type == "Image"
+
+  # Default the build-trigger fingerprint to the resolved source_dir so that
+  # switching directories re-runs the build, but still allow callers to pass
+  # richer triggers (e.g. file hashes) via var.build_triggers.
+  default_build_triggers = local.is_zip && var.source_dir != null ? {
+    source_dir = var.source_dir
+  } : {}
+
+  effective_build_triggers = var.build_triggers != null ? var.build_triggers : local.default_build_triggers
+
+  zip_output_path = coalesce(
+    var.build_output_path,
+    "${path.module}/.terraform/tmp/${var.function_name}.zip"
+  )
+}
+
+###############################################################################
+# Build step (optional) — runs `build_command` inside `source_dir` before
+# the archive is packaged. Uses terraform_data so that triggers_replace can
+# drive re-execution when source files change.
+###############################################################################
+
+resource "terraform_data" "build" {
+  count = local.is_zip && var.build_command != null ? 1 : 0
+
+  triggers_replace = local.effective_build_triggers
+
+  provisioner "local-exec" {
+    command     = var.build_command
+    working_dir = var.source_dir
+  }
+}
+
+###############################################################################
+# Package the source directory into a zip on the local filesystem. We use
+# `depends_on` so that the build step (if any) completes before the archive
+# is read — otherwise archive_file would read stale contents at plan time.
+###############################################################################
+
+data "archive_file" "this" {
+  # Gate on `source_dir != null` so that the precondition on
+  # aws_lambda_function surfaces the missing-field error instead of this data
+  # source failing first with a cryptic archive-provider message.
+  count = local.is_zip && var.source_dir != null ? 1 : 0
+
+  type        = "zip"
+  source_dir  = var.source_dir
+  output_path = local.zip_output_path
+
+  depends_on = [terraform_data.build]
+}
+
+###############################################################################
 # CloudWatch Log Group
-#
-# Created up-front so that retention / KMS settings apply even to the very
-# first invocation. Lambda auto-creates this group otherwise (without
-# retention), which leaves logs accumulating forever.
 ###############################################################################
 
 resource "aws_cloudwatch_log_group" "this" {
@@ -24,16 +79,17 @@ resource "aws_lambda_function" "this" {
   package_type  = var.package_type
   publish       = true
 
-  # zip
-  s3_bucket         = var.package_type == "Zip" ? var.s3_bucket : null
-  s3_key            = var.package_type == "Zip" ? var.s3_key : null
-  s3_object_version = var.package_type == "Zip" ? var.s3_object_version : null
-  handler           = var.package_type == "Zip" ? var.handler : null
-  runtime           = var.package_type == "Zip" ? var.runtime : null
-  layers            = var.package_type == "Zip" ? var.layers : null
+  # zip — fed directly from the module-built archive. Guarded so that the
+  # aws_lambda_function precondition can report a clean error when source_dir
+  # is null, instead of a tuple-index failure here.
+  filename         = local.is_zip && length(data.archive_file.this) > 0 ? data.archive_file.this[0].output_path : null
+  source_code_hash = local.is_zip && length(data.archive_file.this) > 0 ? data.archive_file.this[0].output_base64sha256 : null
+  handler          = local.is_zip ? var.handler : null
+  runtime          = local.is_zip ? var.runtime : null
+  layers           = local.is_zip ? var.layers : null
 
   # image
-  image_uri = var.package_type == "Image" ? var.image_uri : null
+  image_uri = local.is_image ? var.image_uri : null
 
   memory_size                    = var.memory_size
   timeout                        = var.timeout
@@ -77,29 +133,24 @@ resource "aws_lambda_function" "this" {
   lifecycle {
     precondition {
       condition = (
-        var.package_type != "Zip"
+        !local.is_zip
         ) || (
-        var.s3_bucket != null &&
-        var.s3_key != null &&
+        var.source_dir != null &&
         var.handler != null &&
         var.runtime != null
       )
-      error_message = "When package_type is \"Zip\", s3_bucket, s3_key, handler, and runtime are all required."
+      error_message = "When package_type is \"Zip\", source_dir, handler, and runtime are all required."
     }
 
     precondition {
-      condition     = var.package_type != "Image" || var.image_uri != null
+      condition     = !local.is_image || var.image_uri != null
       error_message = "When package_type is \"Image\", image_uri is required."
     }
   }
 }
 
 ###############################################################################
-# Lambda Alias
-#
-# Always pinned to the latest published version of the function. Users point
-# their triggers (API Gateway, EventBridge, etc.) at this alias so traffic is
-# swung atomically when a new version is published.
+# Lambda Alias — always pinned to the latest published version.
 ###############################################################################
 
 resource "aws_lambda_alias" "this" {
@@ -110,7 +161,7 @@ resource "aws_lambda_alias" "this" {
 }
 
 ###############################################################################
-# Provisioned Concurrency (optional, attached to the alias)
+# Provisioned Concurrency (optional) attached to the alias.
 ###############################################################################
 
 resource "aws_lambda_provisioned_concurrency_config" "this" {

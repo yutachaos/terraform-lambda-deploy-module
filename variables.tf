@@ -24,23 +24,27 @@ variable "package_type" {
 
 ###############################################################################
 # Zip package (required when package_type == "Zip")
+#
+# Source code lives inside the Terraform repository under `source_dir`. The
+# module builds (optional `build_command`), zips, hashes, and uploads the
+# package straight to Lambda — no S3 artifact bucket is involved.
 ###############################################################################
 
-variable "s3_bucket" {
-  description = "S3 bucket containing the deployment package zip. Required when package_type is `Zip`."
+variable "source_dir" {
+  description = "Local directory containing the Lambda source code. Relative to the terraform working directory, or absolute. Required when package_type is `Zip`."
   type        = string
   default     = null
 }
 
-variable "s3_key" {
-  description = "S3 key of the deployment package zip. Required when package_type is `Zip`."
+variable "build_command" {
+  description = "Optional shell command run in `source_dir` before the zip is built (e.g. `npm ci && npm run build`). Null to skip."
   type        = string
   default     = null
 }
 
-variable "s3_object_version" {
-  description = "Optional S3 object version of the deployment package zip."
-  type        = string
+variable "build_triggers" {
+  description = "Map of arbitrary values that, when changed, re-run `build_command`. Typically file hashes. Defaults to re-running whenever `source_dir` changes."
+  type        = map(string)
   default     = null
 }
 
@@ -60,6 +64,12 @@ variable "layers" {
   description = "List of Lambda Layer ARNs to attach. Only applicable to zip packages."
   type        = list(string)
   default     = []
+}
+
+variable "build_output_path" {
+  description = "Path where the generated zip is written. Defaults to a file under the module's working directory."
+  type        = string
+  default     = null
 }
 
 ###############################################################################

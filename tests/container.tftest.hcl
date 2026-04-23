@@ -21,18 +21,23 @@ run "plan" {
   }
 
   assert {
-    condition     = aws_lambda_function.this.s3_bucket == null
-    error_message = "s3_bucket should be null when package_type is Image"
-  }
-
-  assert {
     condition     = aws_lambda_function.this.handler == null
     error_message = "handler should be null when package_type is Image"
   }
 
   assert {
+    condition     = aws_lambda_function.this.filename == null
+    error_message = "filename should be null when package_type is Image"
+  }
+
+  assert {
     condition     = aws_lambda_function.this.publish == true
     error_message = "publish should be true"
+  }
+
+  assert {
+    condition     = length(data.archive_file.this) == 0
+    error_message = "archive_file should not be created for Image package type"
   }
 
   assert {

@@ -13,9 +13,9 @@ provider "aws" {
   region = "ap-northeast-1"
 }
 
-# In real usage the role and the deployment artifact are managed elsewhere
-# (e.g. CI/CD). The example hard-codes arguments just to show the module's
-# surface area.
+# Lambda source lives under ./src inside this repository. The module will
+# (optionally) run `build_command` in that directory, zip it, hash it, and
+# upload the bytes straight to Lambda — no S3 artifact bucket involved.
 module "lambda" {
   source = "../.."
 
@@ -23,10 +23,10 @@ module "lambda" {
   role_arn      = "arn:aws:iam::123456789012:role/example-lambda-role"
   package_type  = "Zip"
 
-  s3_bucket = "example-artifacts"
-  s3_key    = "example-zip/v1.0.0.zip"
-  handler   = "index.handler"
-  runtime   = "nodejs20.x"
+  source_dir    = "${path.module}/src"
+  build_command = "npm ci --omit=dev"
+  handler       = "index.handler"
+  runtime       = "nodejs20.x"
 
   environment_variables = {
     LOG_LEVEL = "info"
