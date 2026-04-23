@@ -43,7 +43,7 @@ variable "build_command" {
 }
 
 variable "build_triggers" {
-  description = "Map of arbitrary values that, when changed, re-run `build_command`. Typically file hashes. Defaults to re-running whenever `source_dir` changes."
+  description = "Map of values that, when changed, re-run `build_command`. The default `{ source_dir = var.source_dir }` only triggers on path changes — pass file hashes (e.g. `{ lock = filemd5(\"path/to/package-lock.json\") }`) to rebuild when source files actually change. See the README \"Rebuilding on source changes\" section."
   type        = map(string)
   default     = null
 }
