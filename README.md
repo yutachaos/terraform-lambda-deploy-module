@@ -96,6 +96,7 @@ Container builds (`docker build` / `docker push`) are **not** performed by this 
 | `build_triggers` | map(string) | `null` | Triggers that cause the build step to re-run. Defaults to `{ source_dir = var.source_dir }`. |
 | `build_output_path` | string | `null` | Override the zip output path. |
 | `layers` | list(string) | `[]` | Layer ARNs. |
+| `source_dir_excludes` | list(string) | `[]` | Glob patterns (relative to `source_dir`) excluded from the zip (e.g. `["node_modules/**/test/**", "**/*.md"]`). |
 
 ### Container image (required when `package_type = "Image"`)
 
@@ -116,6 +117,7 @@ Container builds (`docker build` / `docker push`) are **not** performed by this 
 | `tracing_mode` | string | `null` | `"Active"` / `"PassThrough"` / `null`. |
 | `kms_key_arn` | string | `null` | Env-var encryption key. |
 | `ephemeral_storage_size` | number | `null` | 512 – 10240 MB. |
+| `dead_letter_target_arn` | string | `null` | SQS queue / SNS topic ARN for failed async invocation payloads. |
 | `reserved_concurrent_executions` | number | `null` | |
 | `provisioned_concurrent_executions` | number | `null` | Attached to the alias. |
 | `tags` | map(string) | `{}` | |
@@ -148,10 +150,65 @@ Container builds (`docker build` / `docker push`) are **not** performed by this 
 | `log_group_name` | CloudWatch log group name. |
 | `log_group_arn` | CloudWatch log group ARN. |
 
+## Rebuilding on source changes
+
+`build_command` runs inside a `terraform_data` resource, so Terraform re-executes it only when `build_triggers` changes. The **default** triggers are `{ source_dir = var.source_dir }` — i.e. only the directory *path string*. Editing files inside `source_dir` will **not** automatically re-run the build.
+
+For build steps that need to react to actual file changes (e.g. `npm ci` when `package-lock.json` changes, `pip install` when `requirements.txt` changes), pass explicit `build_triggers`:
+
+```hcl
+module "lambda" {
+  # ...
+  source_dir    = "${path.module}/lambdas/api"
+  build_command = "npm ci --omit=dev"
+
+  build_triggers = {
+    package_lock = filemd5("${path.module}/lambdas/api/package-lock.json")
+    # add any other files whose change should force a rebuild:
+    # src_hash = sha1(join("", [for f in fileset("${path.module}/lambdas/api/src", "**") : filemd5("${path.module}/lambdas/api/src/${f}")]))
+  }
+}
+```
+
+Note: `archive_file` always re-reads `source_dir` on each plan, so changes to already-built source files *do* roll a new Lambda version (via `source_code_hash`). `build_triggers` only gates the build step itself.
+
+## Migrating existing Lambdas (import)
+
+All resources the module creates use the label `this`, so import addresses are predictable:
+
+| Resource | Address | Import ID |
+|---|---|---|
+| Function | `module.<name>.aws_lambda_function.this` | function name (e.g. `legacy-api`) |
+| Alias | `module.<name>.aws_lambda_alias.this` | `<function_name>/<alias_name>` (e.g. `legacy-api/prod`) |
+| Log group | `module.<name>.aws_cloudwatch_log_group.this` | log group name (e.g. `/aws/lambda/legacy-api`) |
+| Provisioned concurrency (only if set) | `module.<name>.aws_lambda_provisioned_concurrency_config.this[0]` | `<function_name>,<alias_name>` |
+
+Example `import` blocks (Terraform 1.5+ syntax):
+
+```hcl
+import {
+  to = module.legacy_api.aws_lambda_function.this
+  id = "legacy-api"
+}
+
+import {
+  to = module.legacy_api.aws_lambda_alias.this
+  id = "legacy-api/prod"
+}
+
+import {
+  to = module.legacy_api.aws_cloudwatch_log_group.this
+  id = "/aws/lambda/legacy-api"
+}
+```
+
+Set `alias_name` on the module call to match the existing alias name (default is `live`).
+
 ## Notes
 
 - The archive is written to `${path.module}/.terraform/tmp/<function_name>.zip` by default; override with `build_output_path` if needed.
 - `terraform plan` may show a "data not known" notice for the archive on the very first run when `build_command` is set — this is expected because the archive is read after the build step has executed.
+- The module does not configure the `aws` provider — callers pass a configured provider (region, credentials) from their own root module.
 
 ## Testing
 

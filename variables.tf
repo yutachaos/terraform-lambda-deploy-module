@@ -43,7 +43,7 @@ variable "build_command" {
 }
 
 variable "build_triggers" {
-  description = "Map of arbitrary values that, when changed, re-run `build_command`. Typically file hashes. Defaults to re-running whenever `source_dir` changes."
+  description = "Map of values that, when changed, re-run `build_command`. The default `{ source_dir = var.source_dir }` only triggers on path changes — pass file hashes (e.g. `{ lock = filemd5(\"path/to/package-lock.json\") }`) to rebuild when source files actually change. See the README \"Rebuilding on source changes\" section."
   type        = map(string)
   default     = null
 }
@@ -70,6 +70,12 @@ variable "build_output_path" {
   description = "Path where the generated zip is written. Defaults to a file under the module's working directory."
   type        = string
   default     = null
+}
+
+variable "source_dir_excludes" {
+  description = "Glob patterns (relative to `source_dir`) excluded from the zip archive (e.g. `[\"node_modules/**/test/**\", \"**/*.md\"]`)."
+  type        = list(string)
+  default     = []
 }
 
 ###############################################################################
@@ -156,6 +162,12 @@ variable "ephemeral_storage_size" {
     condition     = var.ephemeral_storage_size == null || (var.ephemeral_storage_size >= 512 && var.ephemeral_storage_size <= 10240)
     error_message = "ephemeral_storage_size must be between 512 and 10240."
   }
+}
+
+variable "dead_letter_target_arn" {
+  description = "ARN of an SQS queue or SNS topic to receive payloads of failed async invocations. Null to disable. For per-alias destinations (richer than this legacy DLQ), use `aws_lambda_function_event_invoke_config` in the caller with this module's `alias_arn` output."
+  type        = string
+  default     = null
 }
 
 variable "reserved_concurrent_executions" {
