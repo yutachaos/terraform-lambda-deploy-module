@@ -170,6 +170,38 @@ module "lambda" {
 
 Note: `archive_file` always re-reads `source_dir` on each plan, so changes to already-built source files *do* roll a new Lambda version (via `source_code_hash`). `build_triggers` only gates the build step itself.
 
+## Migrating existing Lambdas (import)
+
+All resources the module creates use the label `this`, so import addresses are predictable:
+
+| Resource | Address | Import ID |
+|---|---|---|
+| Function | `module.<name>.aws_lambda_function.this` | function name (e.g. `legacy-api`) |
+| Alias | `module.<name>.aws_lambda_alias.this` | `<function_name>/<alias_name>` (e.g. `legacy-api/prod`) |
+| Log group | `module.<name>.aws_cloudwatch_log_group.this` | log group name (e.g. `/aws/lambda/legacy-api`) |
+| Provisioned concurrency (only if set) | `module.<name>.aws_lambda_provisioned_concurrency_config.this[0]` | `<function_name>,<alias_name>` |
+
+Example `import` blocks (Terraform 1.5+ syntax):
+
+```hcl
+import {
+  to = module.legacy_api.aws_lambda_function.this
+  id = "legacy-api"
+}
+
+import {
+  to = module.legacy_api.aws_lambda_alias.this
+  id = "legacy-api/prod"
+}
+
+import {
+  to = module.legacy_api.aws_cloudwatch_log_group.this
+  id = "/aws/lambda/legacy-api"
+}
+```
+
+Set `alias_name` on the module call to match the existing alias name (default is `live`).
+
 ## Notes
 
 - The archive is written to `${path.module}/.terraform/tmp/<function_name>.zip` by default; override with `build_output_path` if needed.
